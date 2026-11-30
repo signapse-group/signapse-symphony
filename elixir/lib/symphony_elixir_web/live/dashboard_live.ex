@@ -602,7 +602,7 @@ defmodule SymphonyElixirWeb.DashboardLive do
                     </td>
                     <td>
                       <%= if entry[:last_failure] do %>
-                        <%= entry.last_failure[:message] || entry.error %> · <%= entry.last_failure[:at] || entry.last_failure["at"] %>
+                        <%= entry.last_failure[:message] || entry.error %> at <%= entry.last_failure[:at] || entry.last_failure["at"] %>
                       <% else %>
                         <%= entry.error || "n/a" %>
                       <% end %>
