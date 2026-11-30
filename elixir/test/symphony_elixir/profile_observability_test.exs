@@ -99,6 +99,8 @@ defmodule SymphonyElixir.ProfileObservabilityTest do
             due_in_ms: 0,
             attempt: 1,
             reason_code: "checkout_skills_missing",
+            wait_reason: "slot",
+            last_failure: %{"at" => "2026-11-30T04:17:32Z", "code" => "host_pressure_stall"},
             error: "private fixture-secret in retry"
           }
 
@@ -204,6 +206,8 @@ defmodule SymphonyElixir.ProfileObservabilityTest do
     assert [retry, unsafe] = payload["retrying"]
     assert retry["checkout_failure_path"] == ".agents/skills/code-review/SKILL.md"
     assert unsafe["checkout_failure_path"] == nil
+    assert retry["wait_reason"] == "slot"
+    assert retry["last_failure"] == %{"at" => "2026-11-30T04:17:32Z", "message" => "Worker stalled during host resource pressure"}
     refute response(conn, 200) =~ "fixture-secret"
 
     issue = json_response(get(build_conn(), "/api/v1/profiles/fe/issues/FE-789"), 200)
@@ -214,6 +218,8 @@ defmodule SymphonyElixir.ProfileObservabilityTest do
     assert has_element?(view, "#instructions-source", "Upstream checkout")
     assert has_element?(view, "#retry-queue", "Required skill missing from checkout")
     assert has_element?(view, "#retry-queue", retry["checkout_failure_path"])
+    assert has_element?(view, "#retry-queue", "Profile slot")
+    assert has_element?(view, "#retry-queue", "Worker stalled during host resource pressure")
     refute has_element?(view, "#activate-fe")
     view |> element("#resume-profile") |> render_click()
     assert_receive {:resume, "fe"}

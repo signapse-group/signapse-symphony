@@ -405,6 +405,7 @@ defmodule SymphonyElixir.Orchestrator do
       worker_host: entry[:worker_host],
       workspace_path: entry[:workspace_path],
       reason_code: reason_code,
+      last_failure: %{"code" => reason_code, "at" => DateTime.to_iso8601(DateTime.utc_now())},
       error: error,
       pause: pause_reason
     })
@@ -550,7 +551,7 @@ defmodule SymphonyElixir.Orchestrator do
         if admission_ready?(state, issue, attempt, metadata) do
           {:noreply, do_dispatch_issue(state, issue, attempt, metadata[:worker_host], metadata)}
         else
-          defer_admission(state, issue, attempt, metadata)
+          defer_admission(state, issue, attempt, Map.put(metadata, :wait_reason, retry_capacity_hold(state, issue, metadata)))
         end
 
       reason ->
@@ -616,7 +617,7 @@ defmodule SymphonyElixir.Orchestrator do
   defp admission_ready?(state, issue, _attempt, metadata) do
     current_retry_read?(state, issue.id) and
       candidate_issue?(issue, retry_allowed_states(state, metadata), terminal_state_set(state), state) and
-      dispatch_slots_available?(issue, state) and retry_priority_available?(state, issue.id, metadata) and retry_worker_available?(state, metadata)
+      is_nil(retry_capacity_hold(state, issue, metadata))
   end
 
   defp defer_admission(state, _issue, nil, _metadata), do: {:noreply, state}
@@ -648,7 +649,7 @@ defmodule SymphonyElixir.Orchestrator do
 
   defp quota_retry_metadata(metadata, reason) do
     reason_code = Atom.to_string(reason)
-    Map.merge(metadata, %{error: retry_error(metadata, reason_code), reason_code: reason_code})
+    Map.merge(metadata, %{error: retry_error(metadata, reason_code), reason_code: reason_code, wait_reason: "quota"})
   end
 
   defp finish_poll(state) do
@@ -755,6 +756,7 @@ defmodule SymphonyElixir.Orchestrator do
           issue_url: retry.issue_url,
           error: retry.error,
           reason_code: retry[:reason_code],
+          last_failure: retry[:last_failure],
           checkout_failure_path: retry[:checkout_failure_path],
           worker_host: retry.worker_host,
           workspace_path: retry.workspace_path,
@@ -797,6 +799,7 @@ defmodule SymphonyElixir.Orchestrator do
       issue_url: restored_issue_url(retry, state),
       error: retry["error"],
       reason_code: retry["reason_code"],
+      last_failure: retry["last_failure"],
       checkout_failure_path: retry["checkout_failure_path"],
       worker_host: retry["worker_host"],
       workspace_path: retry["workspace_path"],
@@ -1179,6 +1182,7 @@ defmodule SymphonyElixir.Orchestrator do
       infrastructure_failures: Map.get(entry, :infrastructure_failures, 0),
       retry_generation: entry[:retry_generation],
       reason_code: entry[:reason_code],
+      last_failure: entry[:last_failure],
       checkout_failure_path: entry[:checkout_failure_path],
       retry_priority: entry[:retry_priority],
       session_unit: get_in(entry, [:session_process, :containment, :unit]),
@@ -1714,6 +1718,7 @@ defmodule SymphonyElixir.Orchestrator do
       infrastructure_failures: Map.get(metadata, :infrastructure_failures, 0),
       retry_generation: metadata[:retry_generation],
       reason_code: metadata[:reason_code],
+      last_failure: metadata[:last_failure],
       checkout_failure_path: metadata[:checkout_failure_path],
       retry_priority: metadata[:retry_priority]
     }
@@ -1810,6 +1815,7 @@ defmodule SymphonyElixir.Orchestrator do
             infrastructure_failures: Map.get(metadata, :infrastructure_failures, 0),
             retry_generation: metadata[:retry_generation],
             reason_code: metadata[:reason_code],
+            last_failure: metadata[:last_failure],
             checkout_failure_path: metadata[:checkout_failure_path],
             retry_priority: metadata[:retry_priority],
             started_at: DateTime.utc_now()
@@ -1910,6 +1916,7 @@ defmodule SymphonyElixir.Orchestrator do
         retry_attempts:
           Map.put(state.retry_attempts, issue_id, %{
             attempt: next_attempt,
+            wait_reason: metadata[:wait_reason],
             timer_ref: timer_ref,
             retry_token: retry_token,
             due_at_ms: due_at_ms,
@@ -1917,6 +1924,7 @@ defmodule SymphonyElixir.Orchestrator do
             issue_url: issue_url,
             error: error,
             reason_code: metadata[:reason_code],
+            last_failure: metadata[:last_failure],
             checkout_failure_path: metadata[:checkout_failure_path],
             worker_host: worker_host,
             workspace_path: workspace_path,
@@ -1973,6 +1981,7 @@ defmodule SymphonyElixir.Orchestrator do
           issue_url: Map.get(retry_entry, :issue_url),
           error: Map.get(retry_entry, :error),
           reason_code: Map.get(retry_entry, :reason_code),
+          last_failure: Map.get(retry_entry, :last_failure),
           checkout_failure_path: retry_entry[:checkout_failure_path],
           worker_host: Map.get(retry_entry, :worker_host),
           workspace_path: Map.get(retry_entry, :workspace_path),
@@ -2113,9 +2122,9 @@ defmodule SymphonyElixir.Orchestrator do
   end
 
   defp dispatch_active_retry(state, issue, attempt, metadata) do
-    if retry_candidate_issue?(issue, terminal_state_set(state), state) and
-         dispatch_slots_available?(issue, state) and retry_priority_available?(state, issue.id, metadata) and
-         retry_worker_available?(state, metadata) do
+    hold = retry_capacity_hold(state, issue, metadata)
+
+    if retry_candidate_issue?(issue, terminal_state_set(state), state) and is_nil(hold) do
       {:noreply, dispatch_issue(state, issue, attempt, metadata)}
     else
       Logger.debug("No available slots for retrying #{issue_context(issue)}; retrying again")
@@ -2128,9 +2137,18 @@ defmodule SymphonyElixir.Orchestrator do
          Map.merge(metadata, %{
            identifier: issue.identifier,
            issue_url: issue.url || metadata[:issue_url],
+           wait_reason: hold,
            error: retry_error(metadata, "no available orchestrator slots")
          })
        )}
+    end
+  end
+
+  defp retry_capacity_hold(state, issue, metadata) do
+    cond do
+      not dispatch_slots_available?(issue, state) or not retry_priority_available?(state, issue.id, metadata) -> "slot"
+      not retry_worker_available?(state, metadata) -> "worker"
+      true -> nil
     end
   end
 
@@ -2473,10 +2491,12 @@ defmodule SymphonyElixir.Orchestrator do
           issue_id: issue_id,
           attempt: attempt,
           due_in_ms: max(0, due_at_ms - now_ms),
+          wait_reason: if(is_nil(retry[:retry_token]), do: "runtime", else: retry[:wait_reason]),
           identifier: Map.get(retry, :identifier),
           issue_url: Map.get(retry, :issue_url),
           error: Map.get(retry, :error),
           reason_code: Map.get(retry, :reason_code),
+          last_failure: Map.get(retry, :last_failure),
           checkout_failure_path: retry[:checkout_failure_path],
           worker_host: Map.get(retry, :worker_host),
           workspace_path: Map.get(retry, :workspace_path)

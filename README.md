@@ -47,6 +47,8 @@ and the [shared browser lease](docs/grouped-browser-lease.md).
 QA Resume and dispatch can proceed when the optional Playwright MCP is unavailable.
 The dashboard shows eligible tasks waiting for worker capacity in the current runtime, excluding
 dependency-blocked tasks; see [web dashboard](elixir/README.md#web-dashboard) for refresh semantics.
+
+The retry queue shows the last admission hold alongside the previous worker failure and its UTC time when available.
 The dashboard's **Update workflow** button can fast-forward the current service's clean target
 checkout from `origin/main` while idle, validate and reload its workflow, and preserve issue clones.
 See [workflow updates](elixir/README.md#workflow-updates) for supported changes and prerequisites.

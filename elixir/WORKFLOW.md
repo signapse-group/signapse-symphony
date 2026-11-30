@@ -137,3 +137,5 @@ handoff boundary, `Done`, or a true external blocker with no meaningful independ
 
 <!-- Runtime retry safety: heartbeat lease 60s; pending retries reserve capacity;
 three consecutive heartbeat expiries or pressure-classified stalls pause the configured control membership. -->
+
+<!-- A deferred retry retains its original failure timestamp when the dashboard reports an admission hold. -->
