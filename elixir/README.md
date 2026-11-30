@@ -500,6 +500,8 @@ consumer's rollout procedure; do not reset tracker states or restart other route
 
 For the grouped runtime, see the [five-profile dashboard and API](docs/profile-dashboard.md).
 
+The retry queue shows the last admission hold alongside the previous worker failure and its UTC time when available.
+
 Tracker polling, retry lookups and final admission refreshes run in supervised tasks so slow tracker
 responses cannot block worker session registration. Results are applied to current scheduler state;
 stale worker/retry results are discarded and admission rechecks current configuration and capacity.

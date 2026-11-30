@@ -170,6 +170,7 @@ defmodule SymphonyElixirWeb.Presenter do
       worker_host: Map.get(entry, :worker_host),
       workspace_path: Map.get(entry, :workspace_path)
     }
+    |> Map.merge(Map.take(entry, [:last_failure, :wait_reason]))
     |> put_retry_reason(entry[:reason_code])
     |> put_checkout_failure_path(entry)
   end

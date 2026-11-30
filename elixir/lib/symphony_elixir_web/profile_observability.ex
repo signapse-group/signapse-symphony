@@ -330,12 +330,22 @@ defmodule SymphonyElixirWeb.ProfileObservability do
     entry
     |> Map.update(:handoff_error, nil, fn reason -> if reason, do: @session_inspection end)
     |> Map.update(:error, message, fn reason -> message || if(reason, do: "See service logs for details") end)
+    |> Map.put(:last_failure, public_last_failure(entry[:last_failure]))
     |> Map.put(:reason_code, if(message, do: code))
     |> Map.put(:last_codex_message, nil)
     |> Map.put(:checkout_failure_path, if(checkout_message, do: safe_relative_path(entry[:checkout_failure_path])))
     |> Map.put(:checkout_head, safe_digest(entry[:checkout_head], [40, 64]))
     |> Map.put(:checkout_prompt_digest, safe_digest(entry[:checkout_prompt_digest], [64]))
   end
+
+  defp public_last_failure(%{"code" => code, "at" => at}) when is_binary(at) do
+    case DateTime.from_iso8601(at) do
+      {:ok, time, _} -> %{message: @retry_messages[code] || "Worker exited", at: DateTime.to_iso8601(time)}
+      _ -> nil
+    end
+  end
+
+  defp public_last_failure(_), do: nil
 
   defp safe_relative_path(path) when is_binary(path) and byte_size(path) <= 256 do
     segments = String.split(path, "/")

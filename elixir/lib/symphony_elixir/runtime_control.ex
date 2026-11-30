@@ -645,6 +645,7 @@ defmodule SymphonyElixir.RuntimeControl do
       :attempt,
       :error,
       :reason_code,
+      :last_failure,
       :checkout_failure_path,
       :worker_host,
       :workspace_path,

@@ -575,8 +575,9 @@ defmodule SymphonyElixirWeb.DashboardLive do
                   <tr>
                     <th>Issue</th>
                     <th>Attempt</th>
-                    <th>Due at</th>
-                    <th>Error</th>
+                    <th>Next check</th>
+                    <th>Waiting for</th>
+                    <th>Last failure</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -590,7 +591,21 @@ defmodule SymphonyElixirWeb.DashboardLive do
                     <td><%= entry.attempt %></td>
                     <td class="mono"><%= entry.due_at || "n/a" %></td>
                     <td>
-                      <%= entry.error || "n/a" %>
+                      <%= case entry[:wait_reason] do %>
+                        <% "slot" -> %>Profile slot
+                        <% "worker" -> %>Available worker
+                        <% "quota" -> %>Provider quota
+                        <% "runtime" -> %>Runtime admission
+                        <% _ -> %>Next retry check
+                      <% end %>
+                      <span :if={entry[:checkout_failure_path]}><%= entry.error %></span>
+                    </td>
+                    <td>
+                      <%= if entry[:last_failure] do %>
+                        <%= entry.last_failure[:message] || entry.error %> · <%= entry.last_failure[:at] || entry.last_failure["at"] %>
+                      <% else %>
+                        <%= entry.error || "n/a" %>
+                      <% end %>
                       <code :if={entry[:checkout_failure_path]}><%= entry.checkout_failure_path %></code>
                     </td>
                   </tr>

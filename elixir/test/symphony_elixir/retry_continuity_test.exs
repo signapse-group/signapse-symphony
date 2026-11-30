@@ -94,6 +94,8 @@ defmodule SymphonyElixir.RetryContinuityTest do
     assert {:ok, %{mode: :paused, source: "infrastructure"}} = RuntimeControl.status()
     assert {:ok, [retry]} = RuntimeControl.pending_retries("fe")
     assert retry["reason_code"] == "host_pressure_stall"
+    assert %{"code" => "host_pressure_stall", "at" => at} = retry["last_failure"]
+    assert {:ok, _, _} = DateTime.from_iso8601(at)
     assert retry["retry_priority"] == first.retry_priority
     assert retry["infrastructure_failures"] == 0
     assert MapSet.member?(state.claimed, issue.id)
@@ -321,7 +323,8 @@ defmodule SymphonyElixir.RetryContinuityTest do
   test "later retry cannot steal a slot or increase its failure attempt while waiting" do
     issue = %Issue{id: "later", identifier: "SIGN-LATER", title: "Later work", state: "In Progress", dispatchable: true}
     ref = make_ref()
-    metadata = %{retry_priority: 2, infrastructure_failures: 1}
+    failure = %{"at" => "2026-11-30T04:17:32Z", "code" => "host_pressure_stall"}
+    metadata = %{retry_priority: 2, infrastructure_failures: 1, last_failure: failure}
     read = %{tracker: Config.settings!().tracker, purpose: {:retry, issue.id, 2, metadata}}
 
     state = %Orchestrator.State{
@@ -337,6 +340,7 @@ defmodule SymphonyElixir.RetryContinuityTest do
     assert state.retry_attempts[issue.id].attempt == 2
     assert state.retry_attempts[issue.id].infrastructure_failures == 1
     assert state.retry_attempts[issue.id].retry_priority == 2
+    assert %{wait_reason: "slot", last_failure: ^failure} = state.retry_attempts[issue.id]
     cancel(%{state | retry_attempts: Map.take(state.retry_attempts, [issue.id])})
   end
 
